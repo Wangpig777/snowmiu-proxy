@@ -5,7 +5,7 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, QRectF, Qt
+from PySide6.QtCore import QCoreApplication, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication
 
@@ -47,6 +47,14 @@ def main(argv: list[str] | None = None) -> int:
     window = MainWindow()
     window.setWindowIcon(_make_icon())
     window.show()
+    # CI smoke mode: SNOWMIU_SMOKE=1 launches the real exe, shows the main
+    # window briefly, prints a marker and exits 0. Guards against frozen
+    # entry-point/import crashes shipping again.
+    if os.environ.get("SNOWMIU_SMOKE") == "1":
+        def _smoke_done() -> None:
+            print("SNOWMIU_SMOKE_OK", flush=True)
+            app.quit()
+        QTimer.singleShot(800, _smoke_done)
     return app.exec()
 
 
