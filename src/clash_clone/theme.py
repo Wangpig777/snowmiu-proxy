@@ -117,7 +117,7 @@ QWidget {{
     color: {p['text']};
     font-family: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI",
                  "PingFang SC", sans-serif;
-    font-size: 14px;
+    font-size: 13px;
 }}
 QMainWindow {{ background-color: {p['bg']}; color: {p['text']}; }}
 QLabel {{ background-color: transparent; color: {p['text']}; border: none; }}
@@ -146,7 +146,7 @@ QPushButton {{
     color: {p['primary']};
     border: 1px solid {p['primary']};
     border-radius: 6px;
-    padding: 5px 14px;
+    padding: 4px 12px;
     min-height: 22px;
 }}
 QPushButton:hover {{ background-color: {p['primary_chip_bg']}; color: {p['primary']}; }}
@@ -170,7 +170,7 @@ QLineEdit, QSpinBox {{
     color: {p['text']};
     border: 1px solid {p['border']};
     border-radius: 6px;
-    padding: 6px 10px;
+    padding: 5px 9px;
     min-height: 22px;
     selection-background-color: {p['primary']};
     selection-color: #FFFFFF;
