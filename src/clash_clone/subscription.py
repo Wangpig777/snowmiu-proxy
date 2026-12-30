@@ -21,7 +21,7 @@ from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 import yaml
 
-USER_AGENT = "clash.meta/1.0 SnowMiu/0.2.1"
+USER_AGENT = "clash.meta/1.0 SnowMiu/0.2.2"
 _NODE_SCHEMES = ("vmess://", "vless://", "trojan://", "ss://", "ssr://",
                  "hysteria2://", "hy2://", "tuic://")
 
