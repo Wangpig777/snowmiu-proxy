@@ -15,7 +15,17 @@ from .main_window import MainWindow
 
 
 def _make_icon() -> QIcon:
-    """Geometric cat-head mark drawn at runtime (no image assets)."""
+    """Window icon: bundled snowmiu-icon.png, drawn fallback if missing."""
+    candidates = []
+    if getattr(sys, "frozen", False):
+        meipass = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+        candidates.append(meipass / "clash_clone" / "assets" / "snowmiu-icon.png")
+    candidates.append(Path(__file__).resolve().parent / "assets" / "snowmiu-icon.png")
+    for candidate in candidates:
+        if candidate.is_file():
+            icon = QIcon(str(candidate))
+            if not icon.isNull():
+                return icon
     pixmap = QPixmap(64, 64)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
