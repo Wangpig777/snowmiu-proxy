@@ -12,7 +12,7 @@ Clash Verge Rev 官方无关。
 ![首页（冬日主题）](docs/v2-theme-home.png)
 ![代理页（原版浅色）](docs/v2-proxy.png)
 
-## 功能（v0.2.0）
+## 功能（v0.2.1）
 
 八个页面，与 Clash Verge Rev 侧栏一致：首页 / 代理 / 订阅 / 连接 /
 规则 / 日志 / 测试 / 设置。
