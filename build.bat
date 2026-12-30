@@ -1,13 +1,13 @@
 @echo off
 chcp 65001 >nul
 setlocal
-rem 雪缪代理 SnowMiu v0.2.0 - Windows build script
+rem 雪缪代理 SnowMiu v0.2.1 - Windows build script
 rem Run from the project root (this file's folder). PyInstaller must NOT be
 rem invoked from a directory containing __init__.py (pyside6_desktop rule 43);
 rem sources live under src\ for exactly that reason.
 cd /d "%~dp0"
 echo ============================================
-echo  雪缪代理 SnowMiu v0.2.0 打包
+echo  雪缪代理 SnowMiu v0.2.1 打包
 echo ============================================
 
 where py >nul 2>nul
