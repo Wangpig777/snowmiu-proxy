@@ -27,8 +27,10 @@ project_root = Path(SPECPATH)
 sys.path.insert(0, str(project_root / "src"))
 
 # --- explicitly collect Qt platform plugins -------------------------------
-datas = [(str(project_root / "src" / "clash_clone" / "assets" / "winter.jpg"),
-          "clash_clone/assets")]
+_assets = project_root / "src" / "clash_clone" / "assets"
+datas = [(str(_assets / "winter.jpg"), "clash_clone/assets"),
+         (str(_assets / "snowmiu-icon.png"), "clash_clone/assets"),
+         (str(_assets / "snowmiu.ico"), "clash_clone/assets")]
 try:
     import PySide6
 
@@ -71,6 +73,7 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name="SnowMiu",
+    icon=str(_assets / "snowmiu.ico"),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
