@@ -277,6 +277,10 @@ class TestStorageAndCoreFind(unittest.TestCase):
 
 
 class TestCoreManagerLifecycle(unittest.TestCase):
+    # The fake core is a POSIX shell script; Windows cannot exec it
+    # (WinError 193). Real mihomo.exe lifecycle uses the same code path.
+    @unittest.skipUnless(sys.platform != "win32",
+                         "fake core is a POSIX shell script")
     def test_start_stop_fake_core(self):
         import os
         import tempfile
