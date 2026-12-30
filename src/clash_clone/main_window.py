@@ -17,8 +17,9 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import (QCloseEvent, QColor, QImage, QPainter,
-                           QPainterPath, QPen, QPixmap)
+from PySide6.QtGui import (QCloseEvent, QColor, QFont, QImage,
+                           QLinearGradient, QPainter, QPainterPath, QPen,
+                           QPixmap)
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QButtonGroup, QComboBox, QDialog,
     QDialogButtonBox, QFileDialog, QFrame, QGraphicsDropShadowEffect,
@@ -255,9 +256,147 @@ class TrafficChart(QWidget):
                     path.moveTo(x, y)
                 else:
                     path.lineTo(x, y)
+            if self.compact:
+                fill = QPainterPath(path)
+                fill.lineTo(left + (w - left - 4), bottom)
+                fill.lineTo(left, bottom)
+                fill.closeSubpath()
+                gradient = QLinearGradient(0, top, 0, bottom)
+                top_colour = _qcolor(colour)
+                top_colour.setAlpha(90)
+                bottom_colour = _qcolor(colour)
+                bottom_colour.setAlpha(8)
+                gradient.setColorAt(0, top_colour)
+                gradient.setColorAt(1, bottom_colour)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(gradient)
+                painter.drawPath(fill)
             painter.setPen(QPen(QColor(colour), 1.8))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawPath(path)
+        painter.end()
+
+
+class SnowStrip(QWidget):
+    """Gradient winter strip with snow dots under the sidebar brand."""
+
+    def __init__(self, palette: dict, parent=None):
+        super().__init__(parent)
+        self.p = palette
+        self.setFixedHeight(7)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802 - Qt API
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        gradient = QLinearGradient(0, 0, self.width(), 0)
+        gradient.setColorAt(0, _qcolor(self.p["primary"]))
+        gradient.setColorAt(0.55, QColor("#7FB2F0"))
+        gradient.setColorAt(1, _qcolor(self.p["secondary"]))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(gradient)
+        painter.drawRoundedRect(QRectF(0, 1, self.width(), 5), 2.5, 2.5)
+        painter.setBrush(QColor(255, 255, 255, 220))
+        for frac, radius in ((0.08, 1.6), (0.24, 1.1), (0.42, 1.8),
+                             (0.63, 1.2), (0.81, 1.6), (0.94, 1.1)):
+            painter.drawEllipse(
+                QPointF(self.width() * frac, 3.5), radius, radius)
+        painter.end()
+
+
+def _draw_snowflake(painter: QPainter, cx: float, cy: float,
+                    radius: float, colour: QColor, width: float = 1.6) -> None:
+    """Six-arm snowflake with small branch ticks (hand-drawn geometry)."""
+    import math
+    painter.setPen(QPen(colour, width, Qt.PenStyle.SolidLine,
+                        Qt.PenCapStyle.RoundCap))
+    for step in range(6):
+        angle = math.radians(60 * step - 90)
+        dx, dy = math.cos(angle), math.sin(angle)
+        painter.drawLine(QPointF(cx, cy),
+                         QPointF(cx + dx * radius, cy + dy * radius))
+        for frac in (0.55, 0.8):
+            bx, by = cx + dx * radius * frac, cy + dy * radius * frac
+            tick = radius * 0.32
+            for sign in (-1, 1):
+                branch = angle + sign * math.radians(45)
+                painter.drawLine(
+                    QPointF(bx, by),
+                    QPointF(bx + math.cos(branch) * tick,
+                            by + math.sin(branch) * tick))
+
+
+class BrandDecor(QWidget):
+    """Decor for the blank right of the sidebar brand title: gradient
+    infinity badge (echoing the hairpin) + snowflake + sparkle dots."""
+
+    def __init__(self, palette: dict, parent=None):
+        super().__init__(parent)
+        self.p = palette
+        self.setFixedSize(30, 42)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802 - Qt API
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        # Snowflake on top, soft blue.
+        flake = QColor("#7FB2F0")
+        flake.setAlpha(210)
+        _draw_snowflake(painter, 15, 9, 7.5, flake, 1.4)
+        # Gradient infinity pill under the snowflake.
+        pill = QRectF(1, 21, 28, 17)
+        gradient = QLinearGradient(pill.left(), pill.top(),
+                                   pill.right(), pill.bottom())
+        gradient.setColorAt(0, _qcolor(self.p["primary"]))
+        gradient.setColorAt(1, QColor("#8B7CF6"))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(gradient)
+        painter.drawRoundedRect(pill, 8.5, 8.5)
+        painter.setBrush(QColor(255, 255, 255, 160))
+        for x, y, r in ((6, 25, 1.0), (24, 34, 0.9)):
+            painter.drawEllipse(QPointF(x, y), r, r)
+        painter.setPen(QColor(255, 255, 255))
+        font = QFont()
+        font.setPixelSize(13)
+        font.setBold(True)
+        painter.setFont(font)
+        painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, "∞")
+        # Sparkle dots beside the snowflake.
+        painter.setPen(Qt.PenStyle.NoPen)
+        for x, y, r, alpha in ((27, 4, 1.4, 180), (3, 15, 1.1, 140)):
+            dot = _qcolor(self.p["primary"])
+            dot.setAlpha(alpha)
+            painter.setBrush(dot)
+            painter.drawEllipse(QPointF(x, y), r, r)
+        painter.end()
+
+
+class TitleDecor(QWidget):
+    """Small snowflake + fading gradient line beside page titles."""
+
+    def __init__(self, palette: dict, parent=None):
+        super().__init__(parent)
+        self.p = palette
+        self.setFixedSize(64, 20)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802 - Qt API
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        flake = _qcolor(self.p["primary"])
+        flake.setAlpha(190)
+        _draw_snowflake(painter, 10, 10, 7, flake, 1.4)
+        gradient = QLinearGradient(22, 0, 62, 0)
+        start = _qcolor(self.p["primary"])
+        start.setAlpha(170)
+        end = QColor("#8B7CF6")
+        end.setAlpha(0)
+        gradient.setColorAt(0, start)
+        gradient.setColorAt(1, end)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(gradient)
+        painter.drawRoundedRect(QRectF(22, 8.5, 40, 3), 1.5, 1.5)
+        dot = _qcolor(self.p["secondary"])
+        dot.setAlpha(200)
+        painter.setBrush(dot)
+        painter.drawEllipse(QPointF(27, 4), 1.5, 1.5)
         painter.end()
 
 
@@ -288,8 +427,9 @@ class MainWindow(QMainWindow):
         self.p = theme.palette(self.settings.theme_mode)
 
         self.setWindowTitle("雪缪代理 SnowMiu")
-        self.resize(1080, 760)
-        self.setMinimumSize(900, 620)
+        # Fixed compact window (owner request): not resizable, no maximize.
+        self.setFixedSize(940, 620)
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, False)
 
         self._load_wallpaper()
         self._load_saved_profile()
@@ -329,8 +469,8 @@ class MainWindow(QMainWindow):
         shadow.setColor(QColor(0, 0, 0, 22))
         frame.setGraphicsEffect(shadow)
         layout = QVBoxLayout(frame)
-        layout.setContentsMargins(16, 12, 16, 14)
-        layout.setSpacing(8)
+        layout.setContentsMargins(13, 10, 13, 11)
+        layout.setSpacing(6)
         return frame, layout
 
     def _chip(self, text: str, primary: bool = False) -> QLabel:
@@ -358,8 +498,9 @@ class MainWindow(QMainWindow):
         return button
 
     def _segmented(self, options: list[tuple[str, str]], current: str,
-                   on_change, filled: bool = True, height: int = 34,
-                   font_size: int = 14) -> tuple[QWidget, dict[str, QPushButton]]:
+                   on_change, filled: bool = True, height: int = 32,
+                   font_size: int = 13, padding_x: int = 16,
+                   expand: bool = False) -> tuple[QWidget, dict[str, QPushButton]]:
         """MUI toggle-button group; selected = blue filled, rest outlined."""
         holder = QWidget()
         _kind(holder, "transparent")
@@ -386,7 +527,7 @@ class MainWindow(QMainWindow):
                     f"border-bottom-left-radius: {radius_l}; "
                     f"border-top-right-radius: {radius_r}; "
                     f"border-bottom-right-radius: {radius_r}; "
-                    "padding: 4px 16px; }"
+                    f"padding: 4px {padding_x}px; }}"
                     "QPushButton:checked { background-color: "
                     + self.p["primary"] + "; color: #FFFFFF; }"
                     "QPushButton:hover { background-color: "
@@ -398,7 +539,7 @@ class MainWindow(QMainWindow):
                 lambda _checked=False, v=value: on_change(v))
             group.addButton(button)
             buttons[value] = button
-            row.addWidget(button)
+            row.addWidget(button, 1 if expand else 0)
         holder._group = group  # keep alive
         return holder, buttons
 
@@ -412,9 +553,10 @@ class MainWindow(QMainWindow):
         holder = QWidget()
         _kind(holder, "header")
         row = QHBoxLayout(holder)
-        row.setContentsMargins(20, 12, 20, 12)
-        row.setSpacing(10)
-        row.addWidget(self._label(title, 20, bold=True))
+        row.setContentsMargins(16, 9, 16, 9)
+        row.setSpacing(8)
+        row.addWidget(self._label(title, 18, bold=True))
+        row.addWidget(TitleDecor(self.p))
         row.addStretch(1)
         return holder, row
 
@@ -436,8 +578,8 @@ class MainWindow(QMainWindow):
         body = QWidget()
         _kind(body, "body")
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(16, 14, 16, 16)
-        layout.setSpacing(12)
+        layout.setContentsMargins(13, 11, 13, 13)
+        layout.setSpacing(10)
         return body, layout
 
     # ------------------------------------------------------------ wallpaper
@@ -544,67 +686,210 @@ class MainWindow(QMainWindow):
     def _goto(self, index: int) -> None:
         self.pages.setCurrentIndex(index)
 
+    def _brand_pixmap(self, size: int = 40) -> QPixmap:
+        """Rounded anime app icon for the sidebar brand area."""
+        candidates = [Path(__file__).resolve().parent / "assets"
+                      / "snowmiu-icon.png"]
+        meipass = getattr(__import__("sys"), "_MEIPASS", None)
+        if meipass:
+            candidates.insert(0, Path(meipass) / "clash_clone" / "assets"
+                              / "snowmiu-icon.png")
+        for candidate in candidates:
+            if candidate.is_file():
+                source = QPixmap(str(candidate))
+                if not source.isNull():
+                    scaled = source.scaled(
+                        size, size, Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation)
+                    rounded = QPixmap(size, size)
+                    rounded.fill(Qt.GlobalColor.transparent)
+                    painter = QPainter(rounded)
+                    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                    path = QPainterPath()
+                    path.addRoundedRect(QRectF(0, 0, size, size), 10, 10)
+                    painter.setClipPath(path)
+                    painter.drawPixmap(0, 0, scaled)
+                    painter.end()
+                    return rounded
+        return QPixmap()
+
+    def _sidebar_divider(self) -> QFrame:
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet(
+            f"QFrame {{ background-color: {self.p['border']}; "
+            f"color: {self.p['text']}; border: none; }}")
+        return line
+
     def _build_sidebar(self) -> QWidget:
         frame = QFrame()
-        frame.setFixedWidth(208)
+        frame.setFixedWidth(192)
         _kind(frame, "sidebar")
         layout = QVBoxLayout(frame)
-        layout.setContentsMargins(10, 16, 10, 12)
-        layout.setSpacing(7)
+        layout.setContentsMargins(10, 10, 10, 8)
+        layout.setSpacing(3)
 
+        # Brand: bigger anime icon + name + version + winter strip.
         logo_row = QHBoxLayout()
-        logo_row.setContentsMargins(8, 2, 0, 14)
-        logo_row.setSpacing(8)
-        logo_row.addWidget(IconWidget("cat", self.p["text"], 34))
-        logo_row.addWidget(self._label("雪缪代理", 21, bold=True))
+        logo_row.setContentsMargins(2, 0, 2, 0)
+        logo_row.setSpacing(6)
+        logo = QLabel()
+        logo.setFixedSize(40, 40)
+        logo.setPixmap(self._brand_pixmap(40))
+        logo.setStyleSheet(
+            f"QLabel {{ color: {self.p['text']}; "
+            "background-color: transparent; border: none; }")
+        logo_row.addWidget(logo)
+        brand_text = QVBoxLayout()
+        brand_text.setContentsMargins(0, 0, 0, 0)
+        brand_text.setSpacing(1)
+        brand_text.addWidget(self._label("雪缪代理", 17, bold=True))
+        brand_text.addWidget(self._label(
+            f"SnowMiu · v{__version__}", 10, self.p["muted"]))
+        logo_row.addLayout(brand_text)
         logo_row.addStretch(1)
+        logo_row.addWidget(BrandDecor(self.p))
         layout.addLayout(logo_row)
+        layout.addWidget(SnowStrip(self.p))
 
+        # Grouped, left-aligned nav: roomier item spacing, shifted a
+        # little toward the sidebar centre (larger left padding).
         self._nav_buttons: list[QPushButton] = []
-        for index, (icon, label) in enumerate(NAV_ITEMS):
-            button = QPushButton()
-            _named(button, f"nav_{index}_{label}")
-            button.setCheckable(True)
-            button.setFixedHeight(50)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            row = QHBoxLayout(button)
-            row.setContentsMargins(16, 0, 16, 0)
-            row.addWidget(IconWidget(icon, self.p["text"], 23))
-            text = self._label(label, 15)
-            text.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            row.addWidget(text, 1)
-            row.addSpacing(23)
-            button.clicked.connect(
-                lambda _checked=False, i=index: self._goto(i))
-            self._nav_buttons.append(button)
-            layout.addWidget(button)
+        self._nav_dots: list[QLabel] = []
+        groups = [("主要功能", NAV_ITEMS[:4]), ("工具", NAV_ITEMS[4:])]
+        index = 0
+        for group_name, items in groups:
+            caption = self._label(group_name, 11, self.p["muted"])
+            caption.setContentsMargins(20, 6, 0, 2)
+            layout.addWidget(caption)
+            for item_index, (icon, label) in enumerate(items):
+                if item_index:
+                    layout.addSpacing(2)
+                button = QPushButton()
+                _named(button, f"nav_{index}_{label}")
+                button.setCheckable(True)
+                button.setFixedHeight(42)
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+                row = QHBoxLayout(button)
+                row.setContentsMargins(20, 0, 12, 0)
+                row.setSpacing(12)
+                row.addWidget(IconWidget(icon, self.p["text"], 19))
+                text = self._label(label, 14)
+                text.setAlignment(Qt.AlignmentFlag.AlignLeft
+                                  | Qt.AlignmentFlag.AlignVCenter)
+                row.addWidget(text)
+                row.addStretch(1)
+                dot = self._label("●", 8, self.p["primary"])
+                dot.setVisible(False)
+                row.addWidget(dot)
+                self._nav_dots.append(dot)
+                button.clicked.connect(
+                    lambda _checked=False, i=index: self._goto(i))
+                self._nav_buttons.append(button)
+                layout.addWidget(button)
+                index += 1
 
         layout.addStretch(1)
+
+        # Rich glass status/control card: core + node + delay badge,
+        # mode quick-switch, system-proxy switch, live traffic area
+        # chart and a 2x2 metric grid. All values are real state.
+        card, card_layout = self._card()
+        card_layout.setContentsMargins(9, 8, 9, 8)
+        card_layout.setSpacing(4)
+        core_row = QHBoxLayout()
+        core_row.setSpacing(7)
+        self.sidebar_core_dot = self._label("●", 9, self.p["muted"])
+        core_row.addWidget(self.sidebar_core_dot)
+        self.sidebar_core_label = self._label("内核未运行", 12, bold=True)
+        core_row.addWidget(self.sidebar_core_label)
+        core_row.addStretch(1)
+        self.sidebar_delay_badge = self._label("—", 11, self.p["muted"])
+        self.sidebar_delay_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.sidebar_delay_badge.setFixedHeight(19)
+        self.sidebar_delay_badge.setMinimumWidth(46)
+        self._style_delay_badge(None)
+        core_row.addWidget(self.sidebar_delay_badge)
+        card_layout.addLayout(core_row)
+        self.sidebar_node_label = self._label(
+            "未选择节点", 13, bold=True)
+        self.sidebar_node_label.setContentsMargins(14, 0, 0, 0)
+        card_layout.addWidget(self.sidebar_node_label)
+        self.sidebar_node_sub = self._label(
+            "导入订阅后显示当前节点", 11, self.p["muted"])
+        self.sidebar_node_sub.setContentsMargins(14, 0, 0, 0)
+        card_layout.addWidget(self.sidebar_node_sub)
+        card_layout.addWidget(self._sidebar_divider())
+        mode_tabs, self._sidebar_mode_buttons = self._segmented(
+            MODE_LABELS, self.settings.mode, self._set_mode,
+            height=27, font_size=12, padding_x=4, expand=True)
+        for value, button in self._sidebar_mode_buttons.items():
+            _named(button, f"sidebar_mode_{value}")
+        card_layout.addWidget(mode_tabs)
+        sys_row = QHBoxLayout()
+        sys_row.setContentsMargins(2, 0, 2, 0)
+        sys_row.setSpacing(8)
+        sys_row.addWidget(IconWidget("pause-circle", self.p["muted"], 17))
+        sys_row.addWidget(self._label("系统代理", 13))
+        sys_row.addStretch(1)
+        self.sidebar_sys_switch = Switch(
+            self.p, bool(self.settings.system_proxy_enabled
+                         and system_proxy.is_windows()))
+        _named(self.sidebar_sys_switch, "sidebar_system_proxy_switch")
+        self.sidebar_sys_switch.toggled.connect(self._toggle_system_proxy)
+        sys_row.addWidget(self.sidebar_sys_switch)
+        card_layout.addLayout(sys_row)
+        card_layout.addWidget(self._sidebar_divider())
         self.sidebar_chart = TrafficChart(self.p, compact=True)
-        self.sidebar_chart.setFixedHeight(52)
-        layout.addWidget(self.sidebar_chart)
-        self.sidebar_up = self._sidebar_stat("arrow-up", "0", "B/s",
-                                             self.p["secondary"])
-        self.sidebar_down = self._sidebar_stat("arrow-down", "0", "B/s",
-                                               self.p["primary"])
-        self.sidebar_mem = self._sidebar_stat("cpu", "—", "MB", self.p["text"])
-        for row in (self.sidebar_up, self.sidebar_down, self.sidebar_mem):
-            layout.addLayout(row)
+        self.sidebar_chart.setFixedHeight(38)
+        card_layout.addWidget(self.sidebar_chart)
+        metrics = QGridLayout()
+        metrics.setContentsMargins(2, 0, 2, 0)
+        metrics.setHorizontalSpacing(6)
+        metrics.setVerticalSpacing(2)
+        self.sidebar_up = self._sidebar_stat(
+            "arrow-up", "0", "B/s", self.p["secondary"])
+        self.sidebar_down = self._sidebar_stat(
+            "arrow-down", "0", "B/s", self.p["primary"])
+        self.sidebar_mem = self._sidebar_stat(
+            "cpu", "—", "MB", self.p["text"])
+        self.sidebar_conn = self._sidebar_stat(
+            "globe", "—", "连接", self.p["text"])
+        metrics.addLayout(self.sidebar_up, 0, 0)
+        metrics.addLayout(self.sidebar_down, 0, 1)
+        metrics.addLayout(self.sidebar_mem, 1, 0)
+        metrics.addLayout(self.sidebar_conn, 1, 1)
+        card_layout.addLayout(metrics)
+        layout.addWidget(card)
+
+        self.sidebar_footer = self._label("", 10, self.p["muted"])
+        self.sidebar_footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.sidebar_footer)
         return frame
+
+    def _style_delay_badge(self, delay: int | None) -> None:
+        colour = self._delay_colour(delay)
+        self.sidebar_delay_badge.setStyleSheet(
+            f"QLabel {{ font-size: 11px; font-weight: 600; color: {colour}; "
+            f"background-color: transparent; border: 1px solid {colour}; "
+            "border-radius: 9px; padding: 1px 7px; }")
 
     def _sidebar_stat(self, icon: str, value: str, unit: str,
                       colour: str) -> QHBoxLayout:
         row = QHBoxLayout()
-        row.setContentsMargins(10, 1, 10, 1)
-        row.addWidget(IconWidget(icon, self.p["muted"], 15))
-        value_label = self._label(value, 15, colour)
-        value_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(5)
+        row.addWidget(IconWidget(icon, self.p["muted"], 13))
+        value_label = self._label(value, 12, colour)
+        value_label.setAlignment(Qt.AlignmentFlag.AlignRight
+                                 | Qt.AlignmentFlag.AlignVCenter)
         row.addWidget(value_label, 1)
-        unit_label = self._label(unit, 12, self.p["muted"])
-        unit_label.setFixedWidth(30)
-        unit_label.setAlignment(Qt.AlignmentFlag.AlignRight)
+        unit_label = self._label(unit, 10, self.p["muted"])
+        unit_label.setAlignment(Qt.AlignmentFlag.AlignRight
+                                | Qt.AlignmentFlag.AlignVCenter)
         row.addWidget(unit_label)
         row._value = value_label  # type: ignore[attr-defined]
+        row._unit = unit_label  # type: ignore[attr-defined]
         return row
 
     def _sync_nav(self) -> None:
@@ -617,9 +902,12 @@ class MainWindow(QMainWindow):
             button.setStyleSheet(
                 f"QPushButton {{ background-color: {bg}; "
                 f"color: {self.p['text']}; border: none; "
-                "border-radius: 8px; padding: 0px; }"
+                "border-radius: 10px; padding: 0px; }"
                 f"QPushButton:hover {{ background-color: "
                 f"{self.p['primary_chip_bg']}; color: {self.p['text']}; }}")
+            dots = getattr(self, "_nav_dots", [])
+            if index < len(dots):
+                dots[index].setVisible(selected)
 
     # ------------------------------------------------------------ home page
     def _card_header(self, layout: QVBoxLayout, icon: str, title: str,
@@ -666,7 +954,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.core_banner)
 
         grid = QGridLayout()
-        grid.setSpacing(12)
+        grid.setSpacing(10)
         grid.setColumnStretch(0, 1)
         grid.setColumnStretch(1, 1)
 
@@ -740,7 +1028,7 @@ class MainWindow(QMainWindow):
 
         # IP 信息 / 网站测试 / 订阅信息 row
         grid2 = QGridLayout()
-        grid2.setSpacing(12)
+        grid2.setSpacing(10)
         for col in range(3):
             grid2.setColumnStretch(col, 1)
         ip_card, ip_layout = self._card()
@@ -870,7 +1158,7 @@ class MainWindow(QMainWindow):
         self.node_search = QLineEdit()
         _named(self.node_search, "proxy_search")
         self.node_search.setPlaceholderText("搜索节点")
-        self.node_search.setFixedWidth(210)
+        self.node_search.setFixedWidth(180)
         self.node_search.textChanged.connect(lambda _t: self._refresh_proxy())
         toolbar.addWidget(self.node_search)
         layout.addLayout(toolbar)
@@ -1026,7 +1314,7 @@ class MainWindow(QMainWindow):
         head.setCursor(Qt.CursorShape.PointingHandCursor)
         head_layout = QHBoxLayout(head)
         head_layout.setContentsMargins(0, 0, 0, 0)
-        head_layout.setSpacing(12)
+        head_layout.setSpacing(10)
         head_layout.addWidget(IconWidget("check-circle", self.p["success"], 30))
         texts = QVBoxLayout()
         texts.setSpacing(4)
@@ -1084,6 +1372,7 @@ class MainWindow(QMainWindow):
                 lambda msg: self.log(f"选节点同步到核心失败：{msg}"))
         self._refresh_proxy()
         self._refresh_home()
+        self._refresh_status()
 
     # ---------------------------------------------------- subscription page
     def _build_subscription_page(self) -> QWidget:
@@ -1132,7 +1421,7 @@ class MainWindow(QMainWindow):
         layout.addLayout(input_row)
 
         self.sub_container = QVBoxLayout()
-        self.sub_container.setSpacing(12)
+        self.sub_container.setSpacing(10)
         layout.addLayout(self.sub_container)
         layout.addStretch(1)
         return self._scroll_page(header, body)
@@ -1159,7 +1448,7 @@ class MainWindow(QMainWindow):
             elif item.layout():
                 self._clear_layout(item.layout())
         grid = QGridLayout()
-        grid.setSpacing(12)
+        grid.setSpacing(10)
         grid.setColumnStretch(0, 1)
         grid.setColumnStretch(1, 1)
         row = 0
@@ -1353,7 +1642,7 @@ class MainWindow(QMainWindow):
         self.rules_search = QLineEdit()
         _named(self.rules_search, "rules_search")
         self.rules_search.setPlaceholderText("搜索规则")
-        self.rules_search.setFixedWidth(220)
+        self.rules_search.setFixedWidth(190)
         self.rules_search.textChanged.connect(lambda _t: self._refresh_rules())
         header_row.addWidget(self.rules_search)
 
@@ -1451,7 +1740,7 @@ class MainWindow(QMainWindow):
             elif item.layout():
                 self._clear_layout(item.layout())
         grid = QGridLayout()
-        grid.setSpacing(12)
+        grid.setSpacing(10)
         for col in range(4):
             grid.setColumnStretch(col, 1)
         for index, (name, host) in enumerate(TEST_SITES):
@@ -1516,11 +1805,11 @@ class MainWindow(QMainWindow):
 
         body, layout = self._body_widget()
         columns = QHBoxLayout()
-        columns.setSpacing(12)
+        columns.setSpacing(10)
         left = QVBoxLayout()
-        left.setSpacing(12)
+        left.setSpacing(10)
         right = QVBoxLayout()
-        right.setSpacing(12)
+        right.setSpacing(10)
         columns.addLayout(left, 1)
         columns.addLayout(right, 1)
         layout.addLayout(columns)
@@ -2015,6 +2304,8 @@ class MainWindow(QMainWindow):
             self.mode_hint.setText(MODE_HINTS[mode])
         if hasattr(self, "_proxy_mode_buttons"):
             self._sync_segmented(self._proxy_mode_buttons, mode)
+        if hasattr(self, "_sidebar_mode_buttons"):
+            self._sync_segmented(self._sidebar_mode_buttons, mode)
         if self.core.running:
             self._run_worker(
                 FunctionWorker(lambda: self.client().set_mode(mode) or True),
@@ -2070,6 +2361,7 @@ class MainWindow(QMainWindow):
         sys_on = bool(self.settings.system_proxy_enabled
                       and system_proxy.is_windows())
         for attr, value in (("settings_sys_switch", sys_on),
+                            ("sidebar_sys_switch", sys_on),
                             ("settings_tun_switch",
                              bool(self.settings.tun_enabled))):
             switch = getattr(self, attr, None)
@@ -2117,6 +2409,7 @@ class MainWindow(QMainWindow):
     def _on_delay_progress(self, node: str, delay: int) -> None:
         self.delays[node] = delay
         self._refresh_proxy()
+        self._refresh_status()
 
     def _on_delay_done(self, results: dict) -> None:
         ok = [d for d in results.values() if d >= 0]
@@ -2171,6 +2464,7 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "conn_table"):
             return
         if not self.core.running:
+            self._conn_count = 0
             self.conn_summary.setText("核心未运行时无连接数据")
             self.conn_table.setRowCount(0)
             return
@@ -2180,6 +2474,10 @@ class MainWindow(QMainWindow):
 
     def _show_connections(self, data: dict) -> None:
         connections = data.get("connections") or []
+        self._conn_count = len(connections)
+        if hasattr(self, "sidebar_conn"):
+            self.sidebar_conn._value.setText(  # type: ignore[attr-defined]
+                str(len(connections)))
         self.conn_summary.setText(
             f"活动连接 {len(connections)} 个 · 累计上传 "
             f"{human_bytes(data.get('uploadTotal', 0))} · 累计下载 "
@@ -2241,10 +2539,11 @@ class MainWindow(QMainWindow):
             self.traffic_chart.set_data(self._up_history, self._down_history)
         if hasattr(self, "sidebar_chart"):
             self.sidebar_chart.set_data(self._up_history, self._down_history)
-            self.sidebar_up._value.setText(  # type: ignore[attr-defined]
-                human_bytes(up_rate).split(" ")[0])
-            self.sidebar_down._value.setText(  # type: ignore[attr-defined]
-                human_bytes(down_rate).split(" ")[0])
+            for stat, rate in ((self.sidebar_up, up_rate),
+                               (self.sidebar_down, down_rate)):
+                number, _, unit = human_bytes(rate).partition(" ")
+                stat._value.setText(number)  # type: ignore[attr-defined]
+                stat._unit.setText(f"{unit}/s")  # type: ignore[attr-defined]
 
     def _poll_core(self) -> None:
         self._refresh_status()
@@ -2400,6 +2699,45 @@ class MainWindow(QMainWindow):
                     "Windows 构建，改名为 mihomo.exe 放进应用目录 core/ "
                     "文件夹后，在「设置 → Clash 内核」启动。订阅导入、"
                     "节点浏览不受影响。")
+        if hasattr(self, "sidebar_core_label"):
+            self.sidebar_core_label.setText(
+                "内核运行中" if running else "内核未运行")
+            dot_colour = "#2EAF5E" if running else self.p["muted"]
+            self.sidebar_core_dot.setStyleSheet(
+                f"QLabel {{ font-size: 9px; color: {dot_colour}; "
+                "background-color: transparent; border: none; }")
+            node = self.settings.selected_node
+            if node:
+                shown = node if len(node) <= 15 else node[:15] + "…"
+                self.sidebar_node_label.setText(shown)
+                protocol = ""
+                if self.subscription:
+                    for proxy in self.subscription.proxies:
+                        if str(proxy.get("name")) == node:
+                            protocol = NODE_TYPE_LABELS.get(
+                                str(proxy.get("type", "")).lower(),
+                                str(proxy.get("type", "")))
+                            break
+                parts = [part for part in
+                         (self.settings.selected_group, protocol) if part]
+                self.sidebar_node_sub.setText(
+                    " · ".join(parts) if parts else "当前节点")
+                delay = self.delays.get(node)
+                self.sidebar_delay_badge.setText(
+                    "—" if delay is None else
+                    "超时" if delay < 0 else f"{delay} ms")
+                self._style_delay_badge(delay)
+            else:
+                self.sidebar_node_label.setText("未选择节点")
+                self.sidebar_node_sub.setText("导入订阅后显示当前节点")
+                self.sidebar_delay_badge.setText("—")
+                self._style_delay_badge(None)
+            if hasattr(self, "sidebar_conn") and not running:
+                self.sidebar_conn._value.setText("—")  # type: ignore[attr-defined]
+            if hasattr(self, "sidebar_footer"):
+                self.sidebar_footer.setText(
+                    f"SnowMiu v{__version__} · 混合端口 "
+                    f"{self.settings.mixed_port}")
         if hasattr(self, "core_button"):
             self.core_button.setText("停止核心" if running else "启动核心")
             self.core_state_label.setText(
