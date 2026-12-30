@@ -1,0 +1,80 @@
+name: Build Windows exe
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # First-upload bootstrap: source arrived as snowmiu-src.zip via web
+      # upload; extract it, commit the real source tree, remove the zip.
+      - name: Extract source zip (first upload only)
+        shell: pwsh
+        run: |
+          if (Test-Path snowmiu-src.zip) {
+            Expand-Archive snowmiu-src.zip -DestinationPath . -Force
+            Remove-Item snowmiu-src.zip
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -m "Add SnowMiu v0.2.0 source"
+            git push
+          }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download winter wallpaper from SkillManager
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force src/clash_clone/assets | Out-Null
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Wangpig777/SkillManager/main/public/winter.jpg" -OutFile src/clash_clone/assets/winter.jpg
+          Get-Item src/clash_clone/assets/winter.jpg | Select-Object Name, Length
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Run unit tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -v
+
+      - name: Build with PyInstaller
+        run: pyinstaller clashclone.spec --noconfirm
+
+      - name: Package zip
+        shell: pwsh
+        run: |
+          if (-not (Test-Path dist/SnowMiu/SnowMiu.exe)) { throw "SnowMiu.exe not found" }
+          New-Item -ItemType Directory -Force dist/SnowMiu/core | Out-Null
+          Copy-Item core/README.txt dist/SnowMiu/core/README.txt
+          New-Item -ItemType Directory -Force dist/SnowMiu/data | Out-Null
+          Copy-Item data/README.txt dist/SnowMiu/data/README.txt
+          if (Test-Path dist/SnowMiu/data/default-subscription.txt) { throw "default-subscription.txt must not ship in public builds" }
+          Compress-Archive -Path dist/SnowMiu -DestinationPath SnowMiu-v0.2.0-windows.zip -Force
+          Get-Item SnowMiu-v0.2.0-windows.zip | Select-Object Name, Length
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = "SnowMiu v0.2.0 Windows. Unzip, put official mihomo.exe into core folder, open SnowMiu.exe, import subscription."
+          gh release view v0.2.0 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload v0.2.0 SnowMiu-v0.2.0-windows.zip --clobber
+          } else {
+            gh release create v0.2.0 SnowMiu-v0.2.0-windows.zip --title "SnowMiu v0.2.0" --notes $notes
+          }
