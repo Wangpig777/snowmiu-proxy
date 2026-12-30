@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+build/
+dist/
+*.egg-info/
+core/*.exe
+core/mihomo
+core/clash*
+!core/README.txt
+# Personal built-in subscription (contains a secret token) - never commit
+data/default-subscription.txt
+data/default-subscription.json
+!data/README.txt

@@ -1,0 +1,54 @@
+"""Application entry point."""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QCoreApplication, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import QApplication
+
+from . import APP_NAME, __version__, theme
+from .icons import draw_icon
+from .main_window import MainWindow
+
+
+def _make_icon() -> QIcon:
+    """Geometric cat-head mark drawn at runtime (no image assets)."""
+    pixmap = QPixmap(64, 64)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    draw_icon(painter, "cat", QRectF(4, 4, 56, 56), "#000000")
+    painter.end()
+    return QIcon(pixmap)
+
+
+def main(argv: list[str] | None = None) -> int:
+    # Frozen builds: make sure the bundled Qt platform plugin is findable
+    # even if the default search path misses it (the classic
+    # "could not load the Qt platform plugin windows" failure).
+    if getattr(sys, "frozen", False):
+        meipass = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+        for candidate in (meipass / "PySide6" / "plugins", meipass / "plugins"):
+            if candidate.is_dir():
+                QCoreApplication.addLibraryPath(str(candidate))
+                os.environ.setdefault("QT_PLUGIN_PATH", str(candidate))
+
+    app = QApplication(argv if argv is not None else sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setApplicationVersion(__version__)
+    app.setOrganizationName("SnowMiu")
+    # MainWindow applies the saved theme stylesheet itself.
+    app.setWindowIcon(_make_icon())
+    font = QFont("Microsoft YaHei UI", 10)
+    app.setFont(font)
+
+    window = MainWindow()
+    window.setWindowIcon(_make_icon())
+    window.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
