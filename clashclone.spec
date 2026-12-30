@@ -28,6 +28,20 @@ sys.path.insert(0, str(project_root / "src"))
 
 # --- explicitly collect Qt platform plugins -------------------------------
 _assets = project_root / "src" / "clash_clone" / "assets"
+
+# Icon bootstrap: snowmiu.ico / snowmiu-icon.png are binary and cannot go
+# through text snapshot pushes, so the repo carries them as base64 chunks
+# under assets-b64/. Decode them here at build time when missing (CI).
+import base64 as _b64
+for _name in ("snowmiu.ico", "snowmiu-icon.png"):
+    _target = _assets / _name
+    if not _target.is_file():
+        _chunks = sorted((project_root / "assets-b64").glob(_name + ".b64.*"))
+        if _chunks:
+            _target.parent.mkdir(parents=True, exist_ok=True)
+            _target.write_bytes(_b64.b64decode(
+                "".join(c.read_text() for c in _chunks)))
+
 datas = [(str(_assets / "winter.jpg"), "clash_clone/assets"),
          (str(_assets / "snowmiu-icon.png"), "clash_clone/assets"),
          (str(_assets / "snowmiu.ico"), "clash_clone/assets")]
