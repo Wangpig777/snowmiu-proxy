@@ -52,7 +52,7 @@ hiddenimports = collect_submodules("clash_clone") + [
 ]
 
 a = Analysis(
-    [str(project_root / "src" / "clash_clone" / "__main__.py")],
+    [str(project_root / "src" / "main.py")],
     pathex=[str(project_root / "src")],
     binaries=[],
     datas=datas,
