@@ -34,7 +34,8 @@ from .builtin_subscription import (describe_builtin_subscription,
                                    pending_builtin_subscription)
 from .config_builder import DEFAULT_GROUP, build_runtime_config, dump_config
 from .controller import ControllerError, MihomoClient
-from .core_manager import CoreManager, find_core
+from .core_manager import (CoreManager, diagnose_core_exit, find_core,
+                           port_in_use)
 from .icons import IconWidget, draw_icon
 from .storage import Settings, Storage
 from .subscription import (
@@ -412,6 +413,8 @@ class MainWindow(QMainWindow):
         self._workers: list = []
         self._log_reader: CoreLogReader | None = None
         self._log_lines: list[str] = []
+        self._core_error = ""  # last core start/exit failure, shown on home
+        self._core_log_tail: list[str] = []
         self._traffic_totals = (0, 0)
         self._traffic_at = 0.0
         self._up_history: list[float] = [0.0] * 40
@@ -446,6 +449,9 @@ class MainWindow(QMainWindow):
 
         self.log("应用已启动。导入订阅后即可查看节点；放好 Mihomo 核心后可启动代理。")
         self._maybe_import_builtin_subscription()
+        # Auto-start the core: before this the core NEVER started by itself,
+        # so enabling system proxy pointed all traffic at a dead port.
+        QTimer.singleShot(300, self._auto_start_core)
 
     # ------------------------------------------------------------- helpers
     def _label(self, text: str, size: int = 14, colour: str | None = None,
@@ -2200,6 +2206,8 @@ class MainWindow(QMainWindow):
                  f"{len(info.groups)} 个分组，{len(info.rules)} 条规则。")
         if self.core.running:
             self._reload_core_config()
+        else:
+            self._start_core(auto=True)
         self._refresh_all()
 
     def _write_runtime_config(self) -> Path:
@@ -2232,34 +2240,66 @@ class MainWindow(QMainWindow):
         else:
             self._start_core()
 
-    def _start_core(self) -> None:
+    def _auto_start_core(self) -> None:
+        if self.core.running:
+            return
+        if self._core_path() is None:
+            return  # banner already explains the missing core
+        self._start_core(auto=True)
+
+    def _start_core(self, auto: bool = False) -> bool:
         core_path = self._core_path()
         if core_path is None:
-            QMessageBox.warning(
-                self, "找不到核心",
-                "没有找到 Mihomo 核心。请从官方仓库 MetaCubeX/mihomo 下载 "
-                "Windows 构建，改名为 mihomo.exe 放到应用目录的 core/ "
-                "文件夹，或在「设置」里指定核心路径。\n"
-                "在此之前，订阅导入和节点浏览仍可正常使用。")
+            self._core_error = ("未找到 Mihomo 核心文件（core/mihomo.exe），"
+                                "内核无法启动。")
+            if not auto:
+                QMessageBox.warning(
+                    self, "找不到核心",
+                    "没有找到 Mihomo 核心。请从官方仓库 MetaCubeX/mihomo 下载 "
+                    "Windows 构建，改名为 mihomo.exe 放到应用目录的 core/ "
+                    "文件夹，或在「设置」里指定核心路径。\n"
+                    "在此之前，订阅导入和节点浏览仍可正常使用。")
             self.log("启动核心失败：未找到核心文件（core/mihomo.exe）。")
-            return
+            self._refresh_status()
+            return False
+        for port, label in ((self.settings.mixed_port, "混合端口"),
+                            (self.settings.controller_port, "控制端口")):
+            if port_in_use(port):
+                self._core_error = (
+                    f"{label} {port} 被占用（多半是 Clash Verge 还开着），"
+                    "内核无法启动。请先退出 Clash Verge，或在设置里换一个"
+                    "端口，再点「启动核心」。")
+                self.log(f"启动核心失败：{self._core_error}")
+                if not auto:
+                    QMessageBox.warning(self, "端口被占用", self._core_error)
+                self._refresh_status()
+                return False
         config_file = self._write_runtime_config()
         try:
             process = self.core.start(core_path, self.storage.runtime_dir,
                                       config_file)
         except OSError as exc:
-            QMessageBox.warning(self, "启动核心失败", str(exc))
+            self._core_error = f"核心启动失败：{exc}"
+            if not auto:
+                QMessageBox.warning(self, "启动核心失败", str(exc))
             self.log(f"启动核心失败：{exc}")
-            return
+            self._refresh_status()
+            return False
+        self._core_error = ""
+        self._core_log_tail = []
         self.log(f"核心已启动：{core_path.name}，混合端口 "
                  f"{self.settings.mixed_port}。")
         self._log_reader = CoreLogReader(process, parent=self)
-        self._log_reader.line_received.connect(
-            lambda line: self.log(f"[core] {line}"))
+        self._log_reader.line_received.connect(self._on_core_line)
         self._log_reader.process_exited.connect(self._on_core_exited)
         self._log_reader.start()
         self._refresh_status()
         QTimer.singleShot(800, self._apply_state_to_core)
+        return True
+
+    def _on_core_line(self, line: str) -> None:
+        self._core_log_tail = (self._core_log_tail + [line])[-30:]
+        self.log(f"[core] {line}")
 
     def _stop_core(self) -> None:
         self.core.stop()
@@ -2267,7 +2307,20 @@ class MainWindow(QMainWindow):
         self._refresh_status()
 
     def _on_core_exited(self, code: int) -> None:
-        self.log(f"核心进程已退出，退出码 {code}。")
+        self._core_error = diagnose_core_exit(
+            self._core_log_tail, code, self.settings.mixed_port,
+            self.settings.controller_port)
+        self.log(f"核心进程已退出：{self._core_error}")
+        # Never leave system proxy pointing at a dead core (whole PC offline).
+        if self.settings.system_proxy_enabled:
+            ok, message = system_proxy.disable(
+                self.settings.previous_system_proxy)
+            if ok:
+                self.settings.system_proxy_enabled = False
+                self.settings.previous_system_proxy = {}
+                self.storage.save_settings(self.settings)
+            self.log("内核已停止，已自动关闭系统代理恢复直连上网。")
+            self._sync_switches()
         self._refresh_status()
 
     def _apply_state_to_core(self) -> None:
@@ -2315,6 +2368,17 @@ class MainWindow(QMainWindow):
         self._refresh_status()
 
     def _toggle_system_proxy(self, checked: bool) -> None:
+        if checked and not self.core.running:
+            # Enabling system proxy with a dead core cuts the whole PC off.
+            if not self._start_core(auto=True):
+                QMessageBox.warning(
+                    self, "内核未运行",
+                    "内核还没跑起来，系统代理先不开，不然全网都会断。\n"
+                    + (self._core_error or "请先启动核心。"))
+                self._sync_switches()
+                self._refresh_status()
+                return
+            QTimer.singleShot(1500, self._verify_core_or_disable_proxy)
         if checked:
             ok, message, previous = system_proxy.enable(
                 self.settings.mixed_port)
@@ -2333,6 +2397,21 @@ class MainWindow(QMainWindow):
                 self.settings.previous_system_proxy = {}
                 self.storage.save_settings(self.settings)
             self.log(message)
+        self._sync_switches()
+        self._refresh_net_card()
+        self._refresh_status()
+
+    def _verify_core_or_disable_proxy(self) -> None:
+        if self.core.running or not self.settings.system_proxy_enabled:
+            return
+        ok, _message = system_proxy.disable(
+            self.settings.previous_system_proxy)
+        if ok:
+            self.settings.system_proxy_enabled = False
+            self.settings.previous_system_proxy = {}
+            self.storage.save_settings(self.settings)
+        self.log("内核启动后随即退出，已自动关闭系统代理恢复直连。"
+                 + (self._core_error or ""))
         self._sync_switches()
         self._refresh_net_card()
         self._refresh_status()
@@ -2692,8 +2771,19 @@ class MainWindow(QMainWindow):
         running = self.core.running
         core_path = self._core_path()
         if hasattr(self, "core_banner"):
-            self.core_banner.setVisible(core_path is None)
-            if core_path is None:
+            danger = bool(self.settings.system_proxy_enabled
+                          and not running)
+            self.core_banner.setVisible(
+                core_path is None or bool(self._core_error) or danger)
+            if danger:
+                self.core_banner_text.setText(
+                    "警告：系统代理开着但内核未运行，网页软件会打不开。"
+                    "请启动核心，或先关闭系统代理恢复上网。"
+                    + (f"原因：{self._core_error}" if self._core_error else ""))
+            elif self._core_error and not running:
+                self.core_banner_text.setText(
+                    f"内核未运行：{self._core_error}")
+            elif core_path is None:
                 self.core_banner_text.setText(
                     "未找到 Mihomo 核心：从官方仓库 MetaCubeX/mihomo 下载 "
                     "Windows 构建，改名为 mihomo.exe 放进应用目录 core/ "
@@ -2701,7 +2791,8 @@ class MainWindow(QMainWindow):
                     "节点浏览不受影响。")
         if hasattr(self, "sidebar_core_label"):
             self.sidebar_core_label.setText(
-                "内核运行中" if running else "内核未运行")
+                "内核运行中" if running else
+                "内核启动失败" if self._core_error else "内核未运行")
             dot_colour = "#2EAF5E" if running else self.p["muted"]
             self.sidebar_core_dot.setStyleSheet(
                 f"QLabel {{ font-size: 9px; color: {dot_colour}; "

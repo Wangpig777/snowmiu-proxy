@@ -20,7 +20,8 @@ from clash_clone.builtin_subscription import (  # noqa: E402
 )
 from clash_clone.config_builder import build_runtime_config, dump_config  # noqa: E402
 from clash_clone.controller import MihomoClient  # noqa: E402
-from clash_clone.core_manager import CoreManager, find_core  # noqa: E402
+from clash_clone.core_manager import (CoreManager, diagnose_core_exit,
+                                     find_core, port_in_use)  # noqa: E402
 from clash_clone.storage import Settings, Storage  # noqa: E402
 from clash_clone import theme  # noqa: E402
 from clash_clone.subscription import (  # noqa: E402
@@ -415,3 +416,25 @@ class TestBuiltinSubscription(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCoreFailureDiagnosis(unittest.TestCase):
+    def test_port_in_use_detects_listener(self):
+        import socket
+        with socket.socket() as srv:
+            srv.bind(("127.0.0.1", 0)); srv.listen(1)
+            port = srv.getsockname()[1]
+            self.assertTrue(port_in_use(port))
+        self.assertFalse(port_in_use(port))
+
+    def test_diagnose_port_occupied(self):
+        msg = diagnose_core_exit(
+            ["level=fatal msg=Start mixed(http+socks) server error: "
+             "listen tcp 127.0.0.1:7897: bind: address already in use"], 1)
+        self.assertIn("端口被占用", msg)
+        self.assertIn("Clash Verge", msg)
+
+    def test_diagnose_config_and_fallback(self):
+        self.assertIn("配置解析失败",
+                      diagnose_core_exit(["yaml: unmarshal errors"], 1))
+        self.assertIn("退出码 2", diagnose_core_exit(["boom"], 2))

@@ -7,6 +7,7 @@ Without a core the UI still works for subscription import / node browsing.
 from __future__ import annotations
 
 import os
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -81,3 +82,31 @@ class CoreManager:
 
     def exit_code(self) -> int | None:
         return self.process.poll() if self.process else None
+
+
+def port_in_use(port: int, host: str = "127.0.0.1") -> bool:
+    """True when something already listens on host:port (e.g. Clash Verge
+    holding the same mixed port 7897, which makes mihomo exit at once)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(0.3)
+        return sock.connect_ex((host, int(port))) == 0
+
+
+def diagnose_core_exit(lines: list[str], code: int,
+                       mixed_port: int = 7897,
+                       controller_port: int = 9090) -> str:
+    """Turn raw mihomo output into a human reason + what to do."""
+    text = "\n".join(lines[-30:]).lower()
+    if "address already in use" in text or "bind:" in text or \
+            "only one usage of each socket" in text:
+        return (f"端口被占用：混合端口 {mixed_port} 或控制端口 "
+                f"{controller_port} 已被其他程序使用（多半是 Clash Verge "
+                "还开着）。请先退出 Clash Verge，或在设置里换一个混合"
+                "端口，再启动核心。")
+    if "yaml" in text or "unmarshal" in text or "parse" in text:
+        return "核心配置解析失败：订阅内容可能损坏，请重新导入订阅后再启动核心。"
+    if "permission" in text or "access is denied" in text:
+        return "核心无权限启动（可能被杀毒软件拦截）：请放行 mihomo.exe 后重试。"
+    tail = lines[-1].strip() if lines else ""
+    return (f"核心进程已退出（退出码 {code}）"
+            + (f"：{tail}" if tail else "，请到日志页查看 [core] 输出。"))
